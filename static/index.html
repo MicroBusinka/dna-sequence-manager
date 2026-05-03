@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DNA Sequence Manager</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header class="page-header">
+            <div>
+                <h1>DNA Sequence Manager</h1>
+                <p class="subtitle">Простой интерфейс для анализа последовательности</p>
+            </div>
+            <div class="top-actions">
+                 <button id="logoutBtn" type="button" class="secondary">Выйти</button>
+            </div>
+        </header>
+
+        <div id="message" class="message hidden"></div>
+
+        <section class="grid two-columns">
+            <div class="card">
+                <h2>Регистрация</h2>
+                <form id="registerForm" class="form-block">
+                    <label>
+                        Username
+                        <input id="regUsername" type="text" required>
+                    </label>
+
+                    <label>
+                        Email
+                        <input id="regEmail" type="email" required>
+                    </label>
+
+                    <label>
+                        Password
+                        <input id="regPassword" type="password" required>
+                    </label>
+
+                    <button type="submit">Зарегистрироваться</button>
+                </form>
+            </div>
+
+            <div class="card">
+                <h2>Вход</h2>
+                <form id="loginForm" class="form-block">
+                    <label>
+                        Username
+                        <input id="loginUsername" type="text" required>
+                    </label>
+
+                    <label>
+                        Password
+                        <input id="loginPassword" type="password" required>
+                    </label>
+
+                    <button type="submit">Войти</button>
+                </form>
+
+                <div class="status-box">
+                    <strong>Статус:</strong>
+                    <span id="authStatus">Вход не выполнен</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="section-header">
+                <h2>Проекты</h2>
+                   </div>
+
+            <form id="projectForm" class="form-block">
+                <label>
+                    Название проекта
+                    <input id="projectName" type="text" required>
+                </label>
+
+                <label>
+                    Описание
+                    <textarea id="projectDescription" rows="3"></textarea>
+                </label>
+
+                <button type="submit">Создать проект</button>
+            </form>
+
+            <div id="projectsList" class="list-block"></div>
+        </section>
+
+        <section class="card">
+            <div class="section-header">
+                <h2>Последовательности</h2>
+                
+            </div>
+
+            <form id="sequenceForm" class="form-block">
+                <label>
+                    Название последовательности
+                    <input id="sequenceName" type="text" required>
+                </label>
+
+                <label>
+                    Проект
+                    <select id="projectSelect" required></select>
+                </label>
+
+                <label>
+                    DNA-последовательность
+                    <textarea id="sequenceText" rows="5" placeholder="Например: ATGCCGTA" required></textarea>
+                </label>
+
+                <button type="submit">Добавить последовательность</button>
+            </form>
+
+            <div id="sequencesList" class="list-block"></div>
+        </section>
+
+        <section class="card">
+            <h2>Результат анализа</h2>
+            <div id="analysisResult" class="analysis-placeholder">
+                Нажми кнопку «Анализировать» рядом с последовательностью
+            </div>
+        </section>
+    </div>
+
+    <script>
+        const state = {
+            token: localStorage.getItem("dna_token") || "",
+            projects: [],
+            sequences: []
+        };
+
+        const authStatus = document.getElementById("authStatus");
+        const messageBox = document.getElementById("message");
+        const projectsList = document.getElementById("projectsList");
+        const projectSelect = document.getElementById("projectSelect");
+        const sequencesList = document.getElementById("sequencesList");
+        const analysisResult = document.getElementById("analysisResult");
+
+        function showMessage(text, type = "info") {
+            messageBox.textContent = text;
+            messageBox.className = `message ${type}`;
+            messageBox.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        function hideMessage() {
+            messageBox.textContent = "";
+            messageBox.className = "message hidden";
+        }
+
+        function getErrorText(data) {
+            if (!data) {
+                return "Неизвестная ошибка";
+            }
+
+            if (typeof data.detail === "string") {
+                return data.detail;
+            }
+
+            if (Array.isArray(data.detail)) {
+                return data.detail.map(item => item.msg).join("; ");
+            }
+
+            return JSON.stringify(data);
+        }
+
+        function getAuthHeaders(withJson = false) {
+            const headers = {};
+
+            if (withJson) {
+                headers["Content-Type"] = "application/json";
+            }
+
+            if (state.token) {
+                headers["Authorization"] = `Bearer ${state.token}`;
+            }
+
+            return headers;
+        }
+
+        async function registerUser(event) {
+            event.preventDefault();
+            hideMessage();
+
+            const body = {
+                username: document.getElementById("regUsername").value,
+                email: document.getElementById("regEmail").value,
+                password: document.getElementById("regPassword").value
+            };
+
+            const response = await fetch("/auth/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            showMessage("Пользователь зарегистрирован. Теперь войди.", "success");
+            document.getElementById("registerForm").reset();
+        }
+
+        async function loginUser(event) {
+            event.preventDefault();
+            hideMessage();
+
+            const formData = new URLSearchParams();
+            formData.append("username", document.getElementById("loginUsername").value);
+            formData.append("password", document.getElementById("loginPassword").value);
+
+            const response = await fetch("/auth/login", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body: formData.toString()
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            state.token = data.access_token;
+            localStorage.setItem("dna_token", state.token);
+
+            showMessage("Вход выполнен успешно.", "success");
+            document.getElementById("loginForm").reset();
+
+            await loadCurrentUser();
+            await loadProjects();
+            await loadSequences();
+        }
+
+        async function loadCurrentUser() {
+            if (!state.token) {
+                authStatus.textContent = "Вход не выполнен";
+                return;
+            }
+
+            const response = await fetch("/users/me", {
+                headers: getAuthHeaders()
+            });
+
+            if (!response.ok) {
+                authStatus.textContent = "Сессия недействительна";
+                return;
+            }
+
+            const data = await response.json();
+            authStatus.textContent = `Вход выполнен: ${data.username} (${data.email})`;
+        }
+
+        function logoutUser() {
+            state.token = "";
+            localStorage.removeItem("dna_token");
+            authStatus.textContent = "Вход не выполнен";
+            state.projects = [];
+            state.sequences = [];
+            renderProjects();
+            renderProjectSelect();
+            renderSequences();
+            analysisResult.textContent = "Нажми кнопку «Анализировать» рядом с последовательностью";
+            showMessage("Выход из системы выполнен.", "info");
+        }
+
+        async function createProject(event) {
+            event.preventDefault();
+            hideMessage();
+
+            if (!state.token) {
+                showMessage("Сначала войди в систему.", "error");
+                return;
+            }
+
+            const body = {
+                name: document.getElementById("projectName").value,
+                description: document.getElementById("projectDescription").value
+            };
+
+            const response = await fetch("/projects", {
+                method: "POST",
+                headers: getAuthHeaders(true),
+                body: JSON.stringify(body)
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            document.getElementById("projectForm").reset();
+            showMessage("Проект создан.", "success");
+            await loadProjects();
+        }
+
+        async function loadProjects() {
+            if (!state.token) {
+                renderProjects();
+                renderProjectSelect();
+                return;
+            }
+
+            const response = await fetch("/projects", {
+                headers: getAuthHeaders()
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            state.projects = data;
+            renderProjects();
+            renderProjectSelect();
+        }
+
+        function renderProjects() {
+            if (state.projects.length === 0) {
+                projectsList.innerHTML = '<div class="empty-state">Проектов пока нет</div>';
+                return;
+            }
+
+            projectsList.innerHTML = state.projects.map(project => `
+                <div class="item-card">
+                    <div class="item-head">
+                        <strong>${project.name}</strong>
+                        <div class="inline-actions">
+                            <span class="pill">ID: ${project.id}</span>
+                            <button type="button" class="danger" onclick="deleteProject(${project.id})">Удалить</button>
+                        </div>
+                    </div>
+                    <div class="muted">${project.description || "Без описания"}</div>
+                </div>
+            `).join("");
+        }
+
+        function renderProjectSelect() {
+            if (state.projects.length === 0) {
+                projectSelect.innerHTML = '<option value="">Сначала создай проект</option>';
+                return;
+            }
+
+            projectSelect.innerHTML = state.projects.map(project => `
+                <option value="${project.id}">${project.name} (ID: ${project.id})</option>
+            `).join("");
+        }
+
+        async function deleteProject(projectId) {
+            hideMessage();
+
+            if (!state.token) {
+                showMessage("Сначала войди в систему.", "error");
+                return;
+            }
+
+            const confirmed = confirm("Удалить проект? Последовательности внутри него тоже будут удалены.");
+            if (!confirmed) {
+                return;
+            }
+
+            const response = await fetch(`/projects/${projectId}`, {
+                method: "DELETE",
+                headers: getAuthHeaders()
+            });
+
+            const data = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            showMessage("Проект удалён.", "success");
+            analysisResult.textContent = "Нажми кнопку «Анализировать» рядом с последовательностью";
+            await loadProjects();
+            await loadSequences();
+        }
+
+        async function createSequence(event) {
+            event.preventDefault();
+            hideMessage();
+
+            if (!state.token) {
+                showMessage("Сначала войди в систему.", "error");
+                return;
+            }
+
+            const body = {
+                name: document.getElementById("sequenceName").value,
+                sequence: document.getElementById("sequenceText").value,
+                project_id: Number(projectSelect.value)
+            };
+
+            const response = await fetch("/sequences", {
+                method: "POST",
+                headers: getAuthHeaders(true),
+                body: JSON.stringify(body)
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            document.getElementById("sequenceForm").reset();
+            showMessage("Последовательность добавлена.", "success");
+            await loadSequences();
+        }
+
+        async function loadSequences() {
+            if (!state.token) {
+                renderSequences();
+                return;
+            }
+
+            const response = await fetch("/sequences", {
+                headers: getAuthHeaders()
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            state.sequences = data;
+            renderSequences();
+        }
+
+        function renderSequences() {
+            if (state.sequences.length === 0) {
+                sequencesList.innerHTML = '<div class="empty-state">Последовательностей пока нет</div>';
+                return;
+            }
+
+            sequencesList.innerHTML = state.sequences.map(sequence => `
+                <div class="item-card">
+                    <div class="item-head">
+                        <strong>${sequence.name}</strong>
+                        <div class="inline-actions">
+                            <span class="pill">ID: ${sequence.id}</span>
+                            <button type="button" onclick="analyzeSequence(${sequence.id})">Анализировать</button>
+                        </div>
+                    </div>
+                    <div class="muted">Project ID: ${sequence.project_id}</div>
+                    <code class="sequence-code">${sequence.sequence}</code>
+                </div>
+            `).join("");
+        }
+
+        async function analyzeSequence(sequenceId) {
+            hideMessage();
+
+            if (!state.token) {
+                showMessage("Сначала войди в систему.", "error");
+                return;
+            }
+
+            const response = await fetch(`/sequences/${sequenceId}/analyze`, {
+                method: "POST",
+                headers: getAuthHeaders()
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showMessage(getErrorText(data), "error");
+                return;
+            }
+
+            analysisResult.innerHTML = `
+                <div class="analysis-grid">
+                    <div><strong>Original:</strong> ${data.original_sequence}</div>
+                    <div><strong>Cleaned:</strong> ${data.cleaned_sequence}</div>
+                    <div><strong>Length:</strong> ${data.length}</div>
+                    <div><strong>GC%:</strong> ${data.gc_content}</div>
+                    <div><strong>Complement:</strong> ${data.complement}</div>
+                    <div><strong>Reverse complement:</strong> ${data.reverse_complement}</div>
+                    <div><strong>RNA transcript:</strong> ${data.rna_transcript}</div>
+                </div>
+            `;
+        }
+
+        document.getElementById("registerForm").addEventListener("submit", registerUser);
+        document.getElementById("loginForm").addEventListener("submit", loginUser);
+        document.getElementById("projectForm").addEventListener("submit", createProject);
+        document.getElementById("sequenceForm").addEventListener("submit", createSequence);
+        document.getElementById("logoutBtn").addEventListener("click", logoutUser);
+
+        renderProjects();
+        renderProjectSelect();
+        renderSequences();
+
+        if (state.token) {
+            loadCurrentUser();
+            loadProjects();
+            loadSequences();
+        }
+    </script>
+</body>
+</html>
